@@ -1,0 +1,39 @@
+build
+parser.out
+parsetab.py
+cscope.files
+cscope.out
+*.pyc
+*~
+.*.swp
+.*.swo
+m5out
+/src/doxygen
+/ext/dramsim2/DRAMSim2
+/ext/mcpat/regression/*/*.out
+/util/m5/*.o
+/util/m5/*.a
+/util/m5/m5
+/util/packet_pb2.py
+/util/tap/*.d
+/util/tap/*.o
+/util/tap/m5tap
+/util/term/m5term
+/system/arm/dt/*.dtb
+/system/arm/simple_bootloader/*.o
+/system/arm/simple_bootloader/boot.arm
+/system/arm/simple_bootloader/boot_emm.arm
+/system/arm/aarch64_bootloader/boot_emm.arm64
+# ==========================================
+# 計算機組織期末專案自訂過濾規則 
+# ==========================================
+# 忽略極其龐大的 C++ 編譯產物資料夾
+build/
+*.o
+*.pyc
+__pycache__/
+
+# 忽略預設的模擬輸出目錄，避免大量巨型 log 塞爆 GitHub
+m5out/
+m5out_wb/
+m5out_wt/

@@ -1,0 +1,9 @@
+gem5 Simulator System.  http://gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 compiled Jun  1 2026 22:37:12
+gem5 started Jun  3 2026 12:17:15
+gem5 executing on ubuntu, pid 1647
+command line: ./build/X86/gem5.opt configs/example/se.py --cmd=tests/test-progs/quicksort/bin/x86/linux/quicksort --caches --l2cache --l3cache --l1i_size=512B --l1d_size=512B --l2_size=2kB --l3_size=4kB --l3_rp=LRURP
+
+Global frequency set at 1000000000000 ticks per second
