@@ -1,6 +1,6 @@
 # gem5 + NVMain Advanced Cache Architecture Project
 
-本專案為國立大學計算機組織課程之期末專案。專案基於 **gem5 系統級模擬器** 與 **NVMain 非揮發性記憶體（PCM）模擬模組**，無中生有實現了硬體三階快取（L3 Last Level Cache）架構，並進一步於虛擬硬體中實作了自定義快取置換策略（Replacement Policy）與快取寫入策略（Write Policy）。
+本專案為計算機組織課程之期末專案。專案基於 **gem5 系統級模擬器** 與 **NVMain 非揮發性記憶體（PCM）模擬模組**，無中生有實現了硬體三階快取（L3 Last Level Cache）架構，並進一步於虛擬硬體中實作了自定義快取置換策略（Replacement Policy）與快取寫入策略（Write Policy）。
 
 ---
 
@@ -61,33 +61,31 @@ scons EXTRAS=../NVmain build/X86/gem5.opt -j6
 ### 1. 實驗設定
 與 Scale-down 壓榨法若維持預設的大容量 L3 快取，由於 Quicksort 基準測試的記憶體足跡（Footprint）相較於快取太小，資料會被上層悉數攔截或在 L3 輕鬆裝下，導致 Miss Rate 呈現 Cold Miss 的 100% 盲區。
 
-### 兩種更改cache_size方法:
-一:使用指令直接在終端機修改
-二:進入options.py調整default size與l3_assoc
 
-### 解決方案：
+### 2.解決方案：
 ```bash
 l1i=32KB --lid=64KB --l2=128KB --l3_size=512kB
 ```
- 將 L3 快取等比例縮小。2
--Way（兩路組關聯）：資料受限於特定 Set 的 2 個位置之一，在高密集存取時極易產生衝突錯失（Conflict Miss）。Full-Way（全相聯）：打破 Set 限制，全關聯之 way 數即為總快取區塊數。
-在本實驗中：$\text{Total Blocks} = 512\text{KB} / 64\text{B} = 8192$。2. 精準實驗步驟與重導向指令為避免模擬輸出被互相覆蓋，並同時提取 stats.txt 與助教要求的 NVMain 終端機 Log，使用資料夾隔離機制分別執行：
+ 將 L3 快取等比例縮小。
+- 2-Way（兩路組關聯）：資料受限於特定 Set 的 2 個位置之一，在高密集存取時極易產生衝突錯失（Conflict Miss）。
+- Full-Way（全相聯）：打破 Set 限制，全關聯之 way 數即為總快取區塊數。
+在本實驗中：Total Blocks = 512KB / 64B = 8192。
+
+2. 精準實驗步驟與重導向指令為避免模擬輸出被互相覆蓋，並同時提取 stats.txt 與助教要求的 NVMain 終端機 Log，使用資料夾隔離機制分別執行：
 建議:可以多嘗試不同的cache size
-
 ```bash
-# 1. 執行 2-Way 拓樸對照組
-./build/X86/gem5.opt -d m5out_q3_2way configs/example/se.py \
--c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU \
---caches --l2cache --l3cache --l3_size=64kB --l3_assoc=2 --mem-type=NVMainMemory \
---nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_2way_64k_terminal.txt 2>&1
-
-# 2. 執行 Full-Way 拓樸實驗組
-./build/X86/gem5.opt -d m5out_q3_fullway configs/example/se.py \
--c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU \
---caches --l2cache --l3cache --l3_size=64kB --l3_assoc=1024 --mem-type=NVMainMemory \
---nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_fullway_64k_terminal.txt 2>&1
+# full way:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l1i_size=32kB --l1d_size=64kB --l2_size=128kB --l3_size=512kB --l3_assoc=8192 --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_fullway_terminal.txt 2>&1
 ```
 
+```bash
+# 2 way:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l1i_size=32kB --l1d_size=64kB --l2_size=128kB --l3_size=512kB --l3_assoc=2 --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_2way_terminal.txt 2>&1
+```
+
+### 3,兩種更改cache_size方法:
+一:使用指令直接在終端機修改
+二:進入options.py調整default size與l3_assoc
 ---
 
 ## 🔄 Frequency-Based Replacement Policy (Q4)
@@ -100,8 +98,49 @@ l1i=32KB --lid=64KB --l2=128KB --l3_size=512kB
 當快取區塊被存取時，觸發 touch() 函式將該區塊的 frequency 累加遞增，並設置飽和上限（Saturated Counter）防止整數溢位。
 當快取滿載、需要騰出空間時，觸發 getVictim() 遍歷目前 Set 內所有的候選區塊，精準比對並剔除 frequency 數值最低的 Victim 區塊。
 
-### 2. 驗證方法
+### 2. 詳細步驟
+#### 第一階段：定義替換策略 (C++ 實作)
+你需要定義 FreqRP 類別，負責計算存取頻率並決定置換目標 。
+- freq_rp.hh：宣告 FreqRP 類別，繼承 BaseReplacementPolicy。在內部結構體 FreqReplData 中增加一個 unsigned frequency 計數器。必須包含 #include "params/FreqRP.hh" 以存取系統生成的參數結構 。
+- freq_rp.cc：實作 touch()（頻率遞增與飽和機制）、getVictim()（遍歷候選區塊並找出最小頻率者）以及 instantiateEntry() 。
+工廠函式：在檔案最後實作 FreqRPParams::create()，這是將 Python 定義的參數傳遞給 C++ 物件的關鍵 。
+
+#### 第二階段：註冊與編譯環境
+將 C++ 程式碼納入 gem5 的建置系統中 。
+- ReplacementPolicies.py：註冊 FreqRP 類別，指定對應的 cxx_class 與 cxx_header 。
+- SConscript：在 gem5/src/mem/cache/replacement_policies/SConscript 中加入 Source('freq_rp.cc')，否則編譯器不會編譯你的檔案 。
+- 執行編譯：使用 scons build/X86/gem5.opt -j [核心數] 進行增量編譯，若出現連結錯誤請先執行 scons -c 。
+
+#### 第三階段：設定模擬器選項
+修改 Python 設定檔，讓模擬器能透過命令行接受新的策略名稱 。
+- configs/common/Options.py：在 addCommonOptions() 函式中加入 parser.add_option("--l3_rp", ...)，讓 --l3_rp 變成合法參數 。
+
+#### 第四階段：串接 Cache 物件 (CacheConfig.py)
+在 configs/common/CacheConfig.py 中，根據選項動態掛載策略 。
+- 邏輯注入：在 if options.l3cache: 區塊內，於實例化 L3Cache 後，透過屬性指派掛載策略 ：
+```Python
+if options.l3_rp == 'FreqRP':
+    system.l3.replacement_policy = FreqRP()
+else:
+    system.l3.replacement_policy = LRURP()
+```
+確保導入：檔案開頭務必包含 from m5.objects import FreqRP, LRURP, ... 。
+
+
+### 3. 驗證方法
 完成修改後重新執行編譯，並繳交原始 Policy（LRU）與自定義 Frequency-Based Policy 在相同環境下的 stats.txt 與 Log 檔案進行對比。
+```bash
+# LRU:
+./build/X86/gem5.opt configs/example/se.py \
+    --cmd=tests/test-progs/quicksort/bin/x86/linux/quicksort \
+    --caches --l2cache --l3cache --l1i_size=512B --l1d_size=512B --l2_size=2kB --l3_size=4kB  --l3_rp=LRURP > lru_log2.txt
+```
+```bash
+# Frequency-based:
+./build/X86/gem5.opt configs/example/se.py \
+    --cmd=tests/test-progs/quicksort/bin/x86/linux/quicksort \
+    --caches --l2cache --l3cache --l3_rp=FreqRP > freq_log2.txt
+```
 
 ---
 
@@ -135,10 +174,18 @@ if (blk->isWritable()) {
 
 - gem5 隨後會自動把這個佇列裡的封包透過 memSidePort 往下層匯流排推送 ，直接一路往下寫入底層的 NVMain (PCM) 。
 
-💡 ==總結來說：你強迫系統在每一次寫入命中快取時，都「當場」複製一份資料，偽裝成 WriteClean 封包直接外送到下一層記憶體 。這就是標準的寫直通（Write Through）行為 。==
+💡 **總結來說：你強迫系統在每一次寫入命中快取時，都「當場」複製一份資料，偽裝成 WriteClean 封包直接外送到下一層記憶體 。這就是標準的寫直通（Write Through）行為 。**
 
 ### 2. 驗證方法
 配合 multiply（矩陣相乘）基準測試進行硬體模擬。
+```bash=
+write through: 
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/multiply/bin/x86/linux/multiply --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l3_size=512kB --l3_assoc=4  --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q5_writethrough2.txt 2>&1
+
+write back:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/multiply/bin/x86/linux/multiply --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l3_size=512kB --l3_assoc=4  --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q5_writeback.txt 2>&1
+```
+注意：指令基本一樣，差別是修改code後再重新執行
 
 - 科學驗證指標：由於 Write Through 策略會在每次 CPU 變更快取資料時，都即時向下一層硬體發送同步請求，因此透過檢查 NVMain 導出的最終統計報告，若發現「寫入請求數量（Write Requests）」相較於 Write Back 呈現數倍至數十倍的顯著飆升，即可在科學數據上鐵證 Write Through 策略已成功在虛擬晶片中正確運作。
 
