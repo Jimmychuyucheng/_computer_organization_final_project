@@ -1,41 +1,145 @@
-This is the gem5 simulator.
+# gem5 + NVMain Advanced Cache Architecture Project
 
-The main website can be found at http://www.gem5.org
+本專案為國立大學計算機組織課程之期末專案。專案基於 **gem5 系統級模擬器** 與 **NVMain 非揮發性記憶體（PCM）模擬模組**，無中生有實現了硬體三階快取（L3 Last Level Cache）架構，並進一步於虛擬硬體中實作了自定義快取置換策略（Replacement Policy）與快取寫入策略（Write Policy）。
 
-A good starting point is http://www.gem5.org/Introduction, and for
-more information about building the simulator and getting started
-please see http://www.gem5.org/Documentation and
-http://www.gem5.org/Tutorials.
+---
 
-To build gem5, you will need the following software: g++ or clang,
-Python (gem5 links in the Python interpreter), SCons, SWIG, zlib, m4,
-and lastly protobuf if you want trace capture and playback
-support. Please see http://www.gem5.org/Dependencies for more details
-concerning the minimum versions of the aforementioned tools.
+## 🛠️ 環境配置與編譯安裝 (Q1)
 
-Once you have all dependencies resolved, type 'scons
-build/<ARCH>/gem5.opt' where ARCH is one of ALPHA, ARM, NULL, MIPS,
-POWER, SPARC, or X86. This will build an optimized version of the gem5
-binary (gem5.opt) for the the specified architecture. See
-http://www.gem5.org/Build_System for more details and options.
+本專案建議於 **Ubuntu 18.04 LTS** 環境下進行架設，以確保相關相依套件與歷史版本原始碼之相容性。
 
-With the simulator built, have a look at
-http://www.gem5.org/Running_gem5 for more information on how to use
-gem5.
+### 1. 安裝系統相依套件
+於終端機執行以下指令，安裝編譯所必需之基礎工具鏈、Python 開發庫及 Protocol Buffers 套件：
+```bash
+sudo apt update
+sudo apt install build-essential git m4 scons zlib1g zlib1g-dev \
+libprotobuf-dev protobuf-compiler libprotoc-dev libgoogle-perftools-dev \
+python3-dev python3-six python libboost-all-dev pkg-config
+```
 
-The basic source release includes these subdirectories:
-   - configs: example simulation configuration scripts
-   - ext: less-common external packages needed to build gem5
-   - src: source code of the gem5 simulator
-   - system: source for some optional system software for simulated systems
-   - tests: regression tests
-   - util: useful utility programs and files
+### 2. 獲取原始碼與連動修改
+1.下載助教指定之穩定歷史版本 gem5（Commit hash: 525ce650），並下載 NVMain 原始碼置於同一個主目錄下。
+2.解除編譯衝突：編輯 NVmain/SConscript，註解掉第 36 行的 from gem5_scons import Transform（避免新舊版本 scons 語法衝突）。
+3.新增配置參數定義：修改 gem5/configs/common/Options.py 約第 133 行處，加入以下程式碼以動態接收 NVMain 配置參數：
+```python
+for arg in sys.argv:
+    if arg[:9] == "--nvmain-":
+        parser.add_option(arg, type="string", default="NULL", help="Set NVMain configuration value for a parameter")
+```
+4.還原設定：前述修改完成後，將 NVmain/SConscript 中先前註解掉的指令還原，以利混和編譯。
 
-To run full-system simulations, you will need compiled system firmware
-(console and PALcode for Alpha), kernel binaries and one or more disk
-images. Please see the gem5 download page for these items at
-http://www.gem5.org/Download
+### 3. 整合編譯與基本驗證
+在 gem5 根目錄下呼叫 scons 進行結合 NVMain 外部模組的編譯：
+```bash=
+scons EXTRAS=../NVmain build/X86/gem5.opt -j6
+```
+編譯完成後，執行 Timing CPU 搭配 PCM 記憶體模型運行 Hello World 基準測試進行點火驗證：
+```bash
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/hello/bin/x86/linux/hello \
+--cpu-type=TimingSimpleCPU --caches --l2cache --mem-type=NVMainMemory \
+--nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q1_hello_terminal.txt 2>&1
+```
+終端機成功輸出 Hello world! 且於 m5out/stats.txt 中導出相關硬體數據即完成第一階段驗證。
 
-If you have questions, please send mail to gem5-users@gem5.org
+---
 
-Enjoy using gem5 and please share your modifications and extensions.
+## 🏗️ 啟用 L3 Last Level Cache 支援 (Q2)
+原本的 gem5 預設拓樸為 CPU <-> L1 <-> L2 <-> Main Memory。本步驟目標為修改系統組態，於 L2 快取與系統總線（System Bus）之間「無中生有」串接第三階快取（L3 Cache），完成硬體線路的開通。
+### 1. 修改檔案清單與勾線邏輯
+- configs/common/Options.py：參照 L2 快取參數定義，新增 --l3cache 啟動開關，以及 --l3_size、--l3_assoc 與 --cacheline_size 等幾何幾何規格配置項。
+- configs/common/Caches.py：複製並定義全新的 L3Cache 類別，繼承自基底 Cache 類別，並設定合理的預設延遲（Latency）與標籤存取時間（Tag Lookup Time）。
+- src/mem/Xbar.py & src/cpu/BaseCPU.py：搜尋現有的 L2 控制埠與總線線路，複製並新增一組 l3 專屬的硬體埠連接線路。於 BaseCPU.py 中實現 addThreeLevelCacheHierarchy 函式，將資料流導線改為 L1 -> L2XBar -> L2 -> L3XBar -> L3 -> System MemBus。
+- configs/common/CacheConfig.py：在核心的 config_cache 串接函式中加入判斷：系統必須在已啟用 L2 快取（options.l2cache）的前提下，才能進一步初始化並連接 L3 快取。
+
+### 2. 實作驗證
+帶上 --l3cache 參數點火執行模擬。檢查生成的 stats.txt 檔案，若能成功檢索到以 system.l3 為前綴的所有快取性能計數器（如 system.l3.demand_hits），即證明 L3 快取已在硬體層面成功通電運作。
+
+---
+
+## 📊 L3 快取關聯度效能評估實驗 (Q3)
+本實驗旨在探討不同的硬體關聯度（Associativity）配置對 Quicksort 演算法執行效能與快取錯失率（Miss Rate）的實質影響。
+### 1. 實驗設定
+與 Scale-down 壓榨法若維持預設的大容量 L3 快取，由於 Quicksort 基準測試的記憶體足跡（Footprint）相較於快取太小，資料會被上層悉數攔截或在 L3 輕鬆裝下，導致 Miss Rate 呈現 Cold Miss 的 100% 盲區。
+
+### 兩種更改cache_size方法:
+一:使用指令直接在終端機修改
+二:進入options.py調整default size與l3_assoc
+
+### 解決方案：
+l1i=32KB --lid=64KB --l2=128KB --l3_size=512kB 將 L3 快取等比例縮小。2
+-Way（兩路組關聯）：資料受限於特定 Set 的 2 個位置之一，在高密集存取時極易產生衝突錯失（Conflict Miss）。Full-Way（全相聯）：打破 Set 限制，全關聯之 way 數即為總快取區塊數。
+在本實驗中：$\text{Total Blocks} = 512\text{KB} / 64\text{B} = 8192$。2. 精準實驗步驟與重導向指令為避免模擬輸出被互相覆蓋，並同時提取 stats.txt 與助教要求的 NVMain 終端機 Log，使用資料夾隔離機制分別執行：
+建議:可以多嘗試不同的cache size
+
+```bash
+# 1. 執行 2-Way 拓樸對照組
+./build/X86/gem5.opt -d m5out_q3_2way configs/example/se.py \
+-c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU \
+--caches --l2cache --l3cache --l3_size=64kB --l3_assoc=2 --mem-type=NVMainMemory \
+--nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_2way_64k_terminal.txt 2>&1
+
+# 2. 執行 Full-Way 拓樸實驗組
+./build/X86/gem5.opt -d m5out_q3_fullway configs/example/se.py \
+-c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU \
+--caches --l2cache --l3cache --l3_size=64kB --l3_assoc=1024 --mem-type=NVMainMemory \
+--nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_fullway_64k_terminal.txt 2>&1
+```
+
+---
+
+## 🔄 Frequency-Based Replacement Policy (Q4)
+本步驟修改了快取控制器的剔除機制，由預設的 LRU（Least Recently Used）改為基於存取頻率的 freqency based置換策略。
+
+### 1. 原始碼變更
+- 修改檔案：src/mem/cache/replacement_policies/freq_rp.hh, freq_rp.cc
+- 核心邏輯：繼承 BaseReplacementPolicy，於自定義的 FreqReplData 結構體中引入 frequency 計數器欄位。
+- 演算法運作機制：
+當快取區塊被存取時，觸發 touch() 函式將該區塊的 frequency 累加遞增，並設置飽和上限（Saturated Counter）防止整數溢位。
+當快取滿載、需要騰出空間時，觸發 getVictim() 遍歷目前 Set 內所有的候選區塊，精準比對並剔除 frequency 數值最低的 Victim 區塊。
+
+### 2. 驗證方法
+完成修改後重新執行編譯，並繳交原始 Policy（LRU）與自定義 Frequency-Based Policy 在相同環境下的 stats.txt 與 Log 檔案進行對比。
+
+---
+
+## 💾 Write Through Policy 實作與驗證 (Q5)
+預設的 gem5 快取架構採用 Write Back（寫回）策略。本題目標為實作 Write Through（寫透）策略，確保快取的寫入資料能即時同步下放到非揮發性記憶體（PCM）中。
+
+### 1. 快取核心核心原始碼修改
+- 修改檔案：src/mem/cache/base.cc
+
+- 核心勾線邏輯：
+在快取接收到寫入請求並確認命中（Hit）時，強行攔截並加入穿透下發邏輯。若目標區塊具備可寫入權限，立刻建立一個 Clean 的寫入封包並推送至 writebacks 佇列：
+```c++
+if (blk->isWritable()) {
+    PacketPtr writeclean_pkt = writecleanBlk(blk, pkt->req->getDest(), pkt->id);
+    writebacks.push_back(writeclean_pkt);
+}
+```
+#### 1. if (blk->isWritable())
+- 背後原理：這行在確認當前快取區塊（Block）是可寫入的狀態（代表 CPU 發生了 Write Hit，資料已經成功寫入或即將更新到這一階 Cache 中）。
+
+#### 2. PacketPtr writeclean_pkt = writecleanBlk(blk, pkt->req->getDest(), pkt->id);
+
+- 關鍵機制：writecleanBlk 是 gem5 快取記憶體系統中非常核心的函式 。
+
+- 它的作用是：「複製快取區塊內剛被更新的資料，並生成一個『乾淨寫回（WriteClean）』的封包（Packet）。」
+
+- 在標準架構中，這個函式的真正意圖是把當前這階快取的資料「同步一份」丟給下一階（例如 L3 丟給 PCM 記憶體），但同時保持該快取區塊的狀態為 Clean（不標記為 Dirty） 。這完美符合了 Write Through 的精神——快取與底層記憶體隨時保持同步 。
+
+#### 3. writebacks.push_back(writeclean_pkt);
+- 發送排隊：你把剛剛生成的 writeclean_pkt 塞進了 writebacks 這個非同步的發送佇列（Queue）中。
+
+- gem5 隨後會自動把這個佇列裡的封包透過 memSidePort 往下層匯流排推送 ，直接一路往下寫入底層的 NVMain (PCM) 。
+
+💡 ==總結來說：你強迫系統在每一次寫入命中快取時，都「當場」複製一份資料，偽裝成 WriteClean 封包直接外送到下一層記憶體 。這就是標準的寫直通（Write Through）行為 。==
+
+### 2. 驗證方法
+配合 multiply（矩陣相乘）基準測試進行硬體模擬。
+
+- 科學驗證指標：由於 Write Through 策略會在每次 CPU 變更快取資料時，都即時向下一層硬體發送同步請求，因此透過檢查 NVMain 導出的最終統計報告，若發現「寫入請求數量（Write Requests）」相較於 Write Back 呈現數倍至數十倍的顯著飆升，即可在科學數據上鐵證 Write Through 策略已成功在虛擬晶片中正確運作。
+
+---
+
+- 📦 繳交檔案清單點驗
+見hw_folder
