@@ -66,7 +66,10 @@ scons EXTRAS=../NVmain build/X86/gem5.opt -j6
 二:進入options.py調整default size與l3_assoc
 
 ### 解決方案：
-l1i=32KB --lid=64KB --l2=128KB --l3_size=512kB 將 L3 快取等比例縮小。2
+```bash
+l1i=32KB --lid=64KB --l2=128KB --l3_size=512kB
+```
+ 將 L3 快取等比例縮小。2
 -Way（兩路組關聯）：資料受限於特定 Set 的 2 個位置之一，在高密集存取時極易產生衝突錯失（Conflict Miss）。Full-Way（全相聯）：打破 Set 限制，全關聯之 way 數即為總快取區塊數。
 在本實驗中：$\text{Total Blocks} = 512\text{KB} / 64\text{B} = 8192$。2. 精準實驗步驟與重導向指令為避免模擬輸出被互相覆蓋，並同時提取 stats.txt 與助教要求的 NVMain 終端機 Log，使用資料夾隔離機制分別執行：
 建議:可以多嘗試不同的cache size
