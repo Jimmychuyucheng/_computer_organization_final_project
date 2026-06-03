@@ -1,0 +1,40 @@
+record the instruction i use in different question, because i used it to modify the cache size and cache assoicativity
+
+Q3:
+full way:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l1i_size=32kB --l1d_size=64kB --l2_size=128kB --l3_size=512kB --l3_assoc=8192 --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_fullway_terminal.txt 2>&1
+2 way:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/quicksort/bin/x86/linux/quicksort --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l1i_size=32kB --l1d_size=64kB --l2_size=128kB --l3_size=512kB --l3_assoc=2 --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q3_2way_terminal.txt 2>&1
+
+
+Q4:
+LRU:
+./build/X86/gem5.opt configs/example/se.py \
+    --cmd=tests/test-progs/quicksort/bin/x86/linux/quicksort \
+    --caches --l2cache --l3cache --l1i_size=512B --l1d_size=512B --l2_size=2kB --l3_size=4kB  --l3_rp=LRURP > lru_log2.txt
+
+Frequency-based:
+./build/X86/gem5.opt configs/example/se.py \
+    --cmd=tests/test-progs/quicksort/bin/x86/linux/quicksort \
+    --caches --l2cache --l3cache --l3_rp=FreqRP > freq_log2.txt
+
+Q5:
+write through: 
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/multiply/bin/x86/linux/multiply --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l3_size=512kB --l3_assoc=4  --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q5_writethrough2.txt 2>&1
+
+write back:
+./build/X86/gem5.opt configs/example/se.py -c tests/test-progs/multiply/bin/x86/linux/multiply --cpu-type=TimingSimpleCPU --caches --l2cache --l3cache --l3_size=512kB --l3_assoc=4  --mem-type=NVMainMemory --nvmain-config=../NVmain/Config/PCM_ISSCC_2012_4GB.config > q5_writeback.txt 2>&1
+
+note: implementation of write through is on base.cc line 1073:
+```
+//write through
+      	if (blk->isWritable()) {
+      	   PacketPtr writeclean_pkt=writecleanBlk(blk,pkt->req->getDest(),pkt->id);
+      	   writebacks.push_back(writeclean_pkt);            
+        }
+```
+
+
+「在預設的 Write Back 模式下，多數寫入在快取內部就被吸收了，只有在 Eviction 髒資料時才會寫入記憶體 。而我修改的 Write Through 版本，透過 writecleanBlk 成功攔截了每一次的 Write Hit，並即時將更新打包推送至下層匯流排 。
+
+這導致底層 PCM (NVMain) 必須即時處理每一次的矩陣運算寫入，這在數據上完美對應了 totalWriteRequests 的暴增，徹底證明了 Write Through 策略已被成功實現 ！」
