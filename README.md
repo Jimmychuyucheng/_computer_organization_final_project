@@ -143,6 +143,15 @@ else:
 ```
 
 ---
+A. 如果 LRU 的 Miss Rate 較低 (預期情況)
+這代表 Quicksort 的存取模式更依賴「最新的」資料。你可以解釋為：
+
+「LRU 的設計完全契合了分治演算法的特性，當程式切換到新的子陣列時，LRU 能及時更新快取空間，確保快取內始終存儲著當前運算的局部資料，因此對於 Quicksort 的表現優於 FreqRP。」
+
+B. 如果 FreqRP 的 Miss Rate 較低 (可能情況)
+這發生在你的 Cache 非常小（例如 Cache Size 只有幾個 Block）的時候。這代表該演算法的「樞紐元素（Pivot）」保護機制起了關鍵作用。你可以解釋為：
+
+「儘管 FreqRP 面對頻繁切換的工作集有滯留問題，但因為 Quicksort 反覆對 Pivot 進行存取，FreqRP 有效地減少了 Pivot 重新載入的次數，在有限的 Cache 資源下發揮了其優勢。」
 
 ## 💾 Write Through Policy 實作與驗證 (Q5)
 預設的 gem5 快取架構採用 Write Back（寫回）策略。本題目標為實作 Write Through（寫透）策略，確保快取的寫入資料能即時同步下放到非揮發性記憶體（PCM）中。
